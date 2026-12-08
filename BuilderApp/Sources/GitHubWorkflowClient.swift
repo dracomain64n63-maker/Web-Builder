@@ -37,14 +37,11 @@ struct GitHubWorkflowClient {
         guard repository.owner.login.caseInsensitiveCompare(account) == .orderedSame else {
             throw BuilderError.repositoryOwnerMismatch
         }
-        guard repository.isPrivate else {
-            throw BuilderError.repositoryMustBePrivate
-        }
         guard let defaultBranch = repository.defaultBranch, !defaultBranch.isEmpty else {
             throw BuilderError.repositoryNotInitialized
         }
 
-        await status("Preparing the private build repository…", nil)
+        await status("Preparing the build repository…", nil)
         try await installCompilerFiles(
             token: token,
             owner: account,
@@ -401,16 +398,12 @@ private struct RepositoryOwner: Decodable {
 
 private struct RepositoryResponse: Decodable {
     let owner: RepositoryOwner
-    let `private`: Bool
     let defaultBranch: String?
 
     enum CodingKeys: String, CodingKey {
         case owner
-        case `private`
         case defaultBranch = "default_branch"
     }
-
-    var isPrivate: Bool { `private` }
 }
 
 private struct RepositoryFileResponse: Decodable {
@@ -474,7 +467,6 @@ enum BuilderError: LocalizedError {
     case missingToken
     case invalidRepositoryName
     case repositoryOwnerMismatch
-    case repositoryMustBePrivate
     case repositoryNotInitialized
     case missingCompilerResource(String)
     case github(String)
@@ -496,10 +488,8 @@ enum BuilderError: LocalizedError {
             return "Enter a valid existing GitHub repository name."
         case .repositoryOwnerMismatch:
             return "The selected repository must belong to the GitHub account connected with this token."
-        case .repositoryMustBePrivate:
-            return "The build repository must be private. Choose a private repository you own."
         case .repositoryNotInitialized:
-            return "The private repository has no default branch yet. Initialize it with a README on GitHub, then try again."
+            return "The repository has no default branch yet. Initialize it with a README on GitHub, then try again."
         case .missingCompilerResource(let name):
             return "The Builder is missing its embedded compiler file: \(name). Rebuild the Builder IPA from the complete project ZIP."
         case .github(let message):

@@ -59,10 +59,10 @@ struct ContentView: View {
                 }
 
                 Section("GitHub connection") {
-                    TextField("Private repository name", text: $githubRepository)
+                    TextField("GitHub repository name", text: $githubRepository)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    Text("Use an existing private repository with a README/default branch, owned by the GitHub account connected with your token. The Builder automatically installs or updates build.yml and the website app template there.")
+                    Text("Use an existing public or private repository with a README/default branch, owned by the GitHub account connected with your token. The Builder automatically installs or updates build.yml and the website app template there.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
 

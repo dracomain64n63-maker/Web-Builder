@@ -1,0 +1,29 @@
+name: WebsiteIPABuilder
+options:
+  bundleIdPrefix: com.websiteipabuilder
+  deploymentTarget:
+    iOS: "16.0"
+packages:
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation.git
+    exactVersion: 0.9.21
+targets:
+  WebsiteIPABuilder:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+    resources:
+      - path: Resources/WebsiteBuildWorkflow.yml
+      - path: Resources/WebsiteAppProject.yml
+      - path: Resources/WebsiteApp.swift
+    dependencies:
+      - package: ZIPFoundation
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.websiteipabuilder.app
+        GENERATE_INFOPLIST_FILE: "YES"
+        INFOPLIST_KEY_CFBundleDisplayName: "Website IPA"
+        SWIFT_VERSION: "5.0"
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        TARGETED_DEVICE_FAMILY: "1"

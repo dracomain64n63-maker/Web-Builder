@@ -1,0 +1,57 @@
+name: Build Website IPA Builder App
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-builder:
+    runs-on: macos-15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: BuilderApp
+        run: xcodegen generate --spec project.yml
+
+      - name: Resolve Swift packages
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -resolvePackageDependencies \
+            -project BuilderApp/WebsiteIPABuilder.xcodeproj \
+            -scheme WebsiteIPABuilder
+
+      - name: Build builder app
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project BuilderApp/WebsiteIPABuilder.xcodeproj \
+            -scheme WebsiteIPABuilder \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$RUNNER_TEMP/BuilderDerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package builder IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="$RUNNER_TEMP/BuilderDerivedData/Build/Products/Release-iphoneos/WebsiteIPABuilder.app"
+          test -d "$APP_PATH"
+          mkdir -p "$RUNNER_TEMP/builder-ipa/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/builder-ipa/Payload/WebsiteIPABuilder.app"
+          (cd "$RUNNER_TEMP/builder-ipa" && zip -qry "$GITHUB_WORKSPACE/Website-IPA-Builder.ipa" Payload)
+
+      - name: Upload builder IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Website-IPA-Builder
+          path: Website-IPA-Builder.ipa
+          if-no-files-found: error

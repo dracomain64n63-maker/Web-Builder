@@ -117,7 +117,10 @@ struct GitHubWorkflowClient {
         ]
 
         for (destination, resourceName) in files {
-            guard let resourceURL = Bundle.main.url(forResource: resourceName, withExtension: resourceName == "WebsiteApp" ? "swift" : "yml") else {
+            let fileExtension = resourceName == "WebsiteApp" ? "swift" : "yml"
+            let resourceURL = Bundle.main.url(forResource: resourceName, withExtension: fileExtension)
+                ?? Bundle.main.url(forResource: resourceName, withExtension: fileExtension, subdirectory: "Resources")
+            guard let resourceURL else {
                 throw BuilderError.missingCompilerResource(resourceName)
             }
             let contents = try Data(contentsOf: resourceURL)

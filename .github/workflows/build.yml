@@ -1,78 +1,138 @@
-
-name: Build Website IPA Builder App
+name: Build Website IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      app_name:
+        description: App display name
+        required: true
+        type: string
+        default: GTA 6
+      website_url:
+        description: HTTPS website URL to load
+        required: true
+        type: string
+        default: https://grandtheftgta.com/
+      icon_data:
+        description: Compressed base64 JPEG provided by the iPhone builder app
+        required: true
+        type: string
 
 permissions:
   contents: read
 
-jobs:
-  build-builder:
-    runs-on: macos-latest
-    timeout-minutes: 45
+concurrency:
+  group: website-ipa-${{ github.ref }}
+  cancel-in-progress: false
 
+jobs:
+  build:
+    runs-on: macos-15
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Show build environment
+      - name: Validate inputs and prepare app icon
+        env:
+          APP_NAME: ${{ inputs.app_name }}
+          WEBSITE_URL: ${{ inputs.website_url }}
+          ICON_DATA: ${{ inputs.icon_data }}
+        shell: bash
         run: |
-          sw_vers
-          xcodebuild -version
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import pathlib
+          import plistlib
+          import re
+          import urllib.parse
+
+          app_name = os.environ["APP_NAME"].strip()
+          website_url = os.environ["WEBSITE_URL"].strip()
+          icon_data = os.environ["ICON_DATA"].strip()
+
+          if not app_name or len(app_name) > 45:
+              raise SystemExit("App name must contain 1 to 45 characters.")
+          parsed = urllib.parse.urlsplit(website_url)
+          if len(website_url) > 2048 or parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+              raise SystemExit("Website URL must be a valid HTTPS URL of 2,048 characters or fewer.")
+          if not icon_data or len(icon_data) > 56000:
+              raise SystemExit("Icon payload is missing or exceeds the allowed size.")
+          if not re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", icon_data):
+              raise SystemExit("Icon payload is not valid base64 data.")
+
+          try:
+              image_bytes = base64.b64decode(icon_data, validate=True)
+          except Exception as exc:
+              raise SystemExit(f"Could not decode icon payload: {exc}")
+          if not image_bytes.startswith(b"\xff\xd8\xff"):
+              raise SystemExit("Icon payload is not a JPEG image.")
+          if len(image_bytes) > 42000:
+              raise SystemExit("Decoded icon is larger than 42 KB.")
+
+          pathlib.Path("/tmp/website-icon.jpg").write_bytes(image_bytes)
+          resources = pathlib.Path("WebsiteApp/Resources")
+          resources.mkdir(parents=True, exist_ok=True)
+          with (resources / "WebsiteConfig.plist").open("wb") as handle:
+              plistlib.dump({"WebsiteURL": website_url}, handle)
+
+          asset_catalog = pathlib.Path("WebsiteApp/Assets.xcassets")
+          asset_catalog.mkdir(parents=True, exist_ok=True)
+          (asset_catalog / "Contents.json").write_text(json.dumps({"info": {"author": "xcode", "version": 1}}, indent=2) + "\n")
+          icon_set = asset_catalog / "AppIcon.appiconset"
+          icon_set.mkdir(parents=True, exist_ok=True)
+          contents = {
+              "images": [{
+                  "filename": "AppIcon.png",
+                  "idiom": "universal",
+                  "platform": "ios",
+                  "size": "1024x1024"
+              }],
+              "info": {"author": "xcode", "version": 1}
+          }
+          (icon_set / "Contents.json").write_text(json.dumps(contents, indent=2) + "\n")
+          PY
+          sips -s format png -z 1024 1024 /tmp/website-icon.jpg --out WebsiteApp/Assets.xcassets/AppIcon.appiconset/AppIcon.png >/dev/null
 
       - name: Install XcodeGen
         run: brew install xcodegen
 
       - name: Generate Xcode project
-        working-directory: BuilderApp
+        working-directory: WebsiteApp
         run: xcodegen generate --spec project.yml
 
-      - name: Resolve Swift packages
+      - name: Build iOS app
+        env:
+          APP_NAME: ${{ inputs.app_name }}
         run: |
           set -euo pipefail
           xcodebuild \
-            -resolvePackageDependencies \
-            -project BuilderApp/WebsiteIPABuilder.xcodeproj \
-            -scheme WebsiteIPABuilder
-
-      - name: Build Builder app
-        run: |
-          set -euo pipefail
-          xcodebuild \
-            -project BuilderApp/WebsiteIPABuilder.xcodeproj \
-            -scheme WebsiteIPABuilder \
+            -project WebsiteApp/WebsiteApp.xcodeproj \
+            -scheme WebsiteApp \
             -configuration Release \
             -sdk iphoneos \
-            -derivedDataPath "$RUNNER_TEMP/BuilderDerivedData" \
+            -derivedDataPath "$RUNNER_TEMP/WebsiteDerivedData" \
+            "INFOPLIST_KEY_CFBundleDisplayName=$APP_NAME" \
             CODE_SIGNING_ALLOWED=NO \
             build
 
-      - name: Package Builder IPA
+      - name: Package IPA
         run: |
           set -euo pipefail
-
-          APP_PATH="$RUNNER_TEMP/BuilderDerivedData/Build/Products/Release-iphoneos/WebsiteIPABuilder.app"
-
+          APP_PATH="$RUNNER_TEMP/WebsiteDerivedData/Build/Products/Release-iphoneos/WebsiteApp.app"
           test -d "$APP_PATH"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/WebsiteApp.app"
+          APP_SLUG="$(python3 -c 'import os,re; s=os.environ["APP_NAME"].strip(); print(re.sub(r"[^A-Za-z0-9._-]+", "-", s).strip("-._")[:40] or "WebsiteApp")')"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/${APP_SLUG}.ipa" Payload)
+        env:
+          APP_NAME: ${{ inputs.app_name }}
 
-          cp BuilderApp/Resources/WebsiteBuildWorkflow.yml "$APP_PATH/WebsiteBuildWorkflow.yml"
-          cp BuilderApp/Resources/WebsiteAppProject.yml "$APP_PATH/WebsiteAppProject.yml"
-          cp BuilderApp/Resources/WebsiteApp.swift "$APP_PATH/WebsiteApp.swift"
-
-          test -s "$APP_PATH/WebsiteBuildWorkflow.yml"
-          test -s "$APP_PATH/WebsiteAppProject.yml"
-          test -s "$APP_PATH/WebsiteApp.swift"
-
-          mkdir -p "$RUNNER_TEMP/builder-ipa/Payload"
-          cp -R "$APP_PATH" "$RUNNER_TEMP/builder-ipa/Payload/WebsiteIPABuilder.app"
-
-          cd "$RUNNER_TEMP/builder-ipa"
-          zip -qry "$GITHUB_WORKSPACE/Website-IPA-Builder.ipa" Payload
-
-      - name: Upload Builder IPA
+      - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Website-IPA-Builder
-          path: Website-IPA-Builder.ipa
+          name: Website-IPA
+          path: ./*.ipa
           if-no-files-found: error

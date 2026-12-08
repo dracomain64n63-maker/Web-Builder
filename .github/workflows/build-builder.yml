@@ -45,6 +45,17 @@ jobs:
           set -euo pipefail
           APP_PATH="$RUNNER_TEMP/BuilderDerivedData/Build/Products/Release-iphoneos/WebsiteIPABuilder.app"
           test -d "$APP_PATH"
+
+          # Explicitly bundle the compiler inputs at the app bundle root.
+          # This guarantees Bundle.main can locate them at runtime.
+          cp BuilderApp/Resources/WebsiteBuildWorkflow.yml "$APP_PATH/WebsiteBuildWorkflow.yml"
+          cp BuilderApp/Resources/WebsiteAppProject.yml "$APP_PATH/WebsiteAppProject.yml"
+          cp BuilderApp/Resources/WebsiteApp.swift "$APP_PATH/WebsiteApp.swift"
+
+          test -s "$APP_PATH/WebsiteBuildWorkflow.yml"
+          test -s "$APP_PATH/WebsiteAppProject.yml"
+          test -s "$APP_PATH/WebsiteApp.swift"
+
           mkdir -p "$RUNNER_TEMP/builder-ipa/Payload"
           cp -R "$APP_PATH" "$RUNNER_TEMP/builder-ipa/Payload/WebsiteIPABuilder.app"
           (cd "$RUNNER_TEMP/builder-ipa" && zip -qry "$GITHUB_WORKSPACE/Website-IPA-Builder.ipa" Payload)
